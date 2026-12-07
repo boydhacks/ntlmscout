@@ -2687,10 +2687,17 @@ def pick_spray_endpoint(host, port, use_tls, auth, timeout, forced_path=None):
     """
     wanted = ("basic",) if auth == "basic" else ("ntlm", "negotiate")
     paths = [forced_path] if forced_path else SPRAY_PATHS
+    # For NTLM, send a Type-1 to provoke the challenge: hosts behind IIS or an
+    # ADC/reverse proxy often don't advertise NTLM on a bare GET, only once
+    # negotiation starts (this is how recon reliably detects it). Basic is listed
+    # on an unauthenticated 401, so for --auth basic we send no Authorization.
+    hdrs = {"User-Agent": "Mozilla/5.0"}
+    if auth != "basic":
+        hdrs["Authorization"] = "NTLM " + TYPE1_B64
     for path in paths:
         conn = _http_conn(host, port, use_tls, timeout)
         try:
-            conn.request("GET", path, headers={"User-Agent": "Mozilla/5.0"})  # unauthenticated
+            conn.request("GET", path, headers=hdrs)
             r = conn.getresponse(); r.read()
             auths = " ".join(v for (k, v) in r.getheaders()
                              if k.lower() == "www-authenticate").lower()
